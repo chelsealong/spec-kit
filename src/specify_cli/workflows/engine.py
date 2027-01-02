@@ -1544,9 +1544,10 @@ class WorkflowEngine:
                 raise ValueError(msg) from None
         elif input_type == "boolean":
             if isinstance(value, str):
-                if value.lower() in ("true", "1", "yes"):
+                normalized = value.strip().lower()
+                if normalized in ("true", "1", "yes"):
                     value = True
-                elif value.lower() in ("false", "0", "no"):
+                elif normalized in ("false", "0", "no"):
                     value = False
                 else:
                     msg = f"Input {name!r} expected a boolean, got {value!r}."

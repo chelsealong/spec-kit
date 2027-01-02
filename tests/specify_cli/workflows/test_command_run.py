@@ -325,6 +325,84 @@ class TestWorkflowRunNumberInputs:
         assert isinstance(state["inputs"]["record_id"], int)
 
 
+@pytest.mark.parametrize("command", ["run", "resume"])
+@pytest.mark.parametrize("literal", ["  review  ", "  first\n\tsecond\n", " \t "])
+def test_workflow_cli_preserves_literal_string_input(tmp_path, monkeypatch, command, literal):
+    from typer.testing import CliRunner
+
+    from specify_cli import app
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".specify").mkdir()
+    workflow = tmp_path / "literal.yml"
+    workflow.write_text(yaml.safe_dump({
+        "schema_version": "1.0",
+        "workflow": {"id": "literal", "name": "Literal", "version": "1.0.0"},
+        "inputs": {"label": {"type": "string", "required": True,
+                             "enum": [literal, "review", "published"]}},
+        "steps": [{"id": "review", "type": "gate", "message": "Review"}],
+    }), encoding="utf-8")
+    runner = CliRunner()
+
+    if command == "resume":
+        initial = runner.invoke(app, ["workflow", "run", str(workflow), "--json",
+                                      "--input", "label=published"])
+        assert initial.exit_code == 0, initial.output
+        run_id = json.loads(initial.stdout)["run_id"]
+        args = ["workflow", "resume", run_id, "--json"]
+    else:
+        args = ["workflow", "run", str(workflow), "--json"]
+
+    result = runner.invoke(app, [*args, "--input", f"label={literal}"])
+    assert result.exit_code == 0, result.output
+    run_id = json.loads(result.stdout)["run_id"]
+    run_dir = tmp_path / ".specify" / "workflows" / "runs" / run_id
+    assert json.loads((run_dir / "inputs.json").read_text())["inputs"]["label"] == literal
+    assert json.loads((run_dir / "state.json").read_text())["inputs"]["label"] == literal
+
+
+def test_workflow_cli_rejects_unpadded_string_enum(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    from specify_cli import app
+
+    monkeypatch.chdir(tmp_path)
+    workflow = tmp_path / "literal.yml"
+    workflow.write_text(yaml.safe_dump({
+        "schema_version": "1.0",
+        "workflow": {"id": "literal", "name": "Literal", "version": "1.0.0"},
+        "inputs": {"label": {"type": "string", "enum": ["  review  "]}},
+        "steps": [{"id": "check", "type": "if", "condition": True, "then": []}],
+    }), encoding="utf-8")
+
+    result = CliRunner().invoke(app, ["workflow", "run", str(workflow), "--json",
+                                      "--input", "label=review"])
+    assert result.exit_code == 1
+    assert "not in allowed values" in result.stderr
+
+
+def test_workflow_cli_coerces_padded_numeric_and_boolean_inputs(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    from specify_cli import app
+
+    monkeypatch.chdir(tmp_path)
+    workflow = tmp_path / "typed.yml"
+    workflow.write_text(yaml.safe_dump({
+        "schema_version": "1.0",
+        "workflow": {"id": "typed", "name": "Typed", "version": "1.0.0"},
+        "inputs": {"count": {"type": "number"}, "enabled": {"type": "boolean"}},
+        "steps": [{"id": "check", "type": "if", "condition": True, "then": []}],
+    }), encoding="utf-8")
+
+    result = CliRunner().invoke(app, ["workflow", "run", str(workflow), "--json",
+                                      "--input", "count= 7 ", "--input", "enabled= true "])
+    assert result.exit_code == 0, result.output
+    run_id = json.loads(result.stdout)["run_id"]
+    state_path = tmp_path / ".specify" / "workflows" / "runs" / run_id / "state.json"
+    assert json.loads(state_path.read_text())["inputs"] == {"count": 7, "enabled": True}
+
+
 class TestWorkflowRunGateOutcomeJson:
     """CLI-level tests: the --json payload surfaces gate pauses."""
 

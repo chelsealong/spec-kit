@@ -192,7 +192,7 @@ def _parse_input_values(
             )
             raise typer.Exit(1)
         key, _, value = kv.partition("=")
-        inputs[key.strip()] = value.strip()
+        inputs[key.strip()] = value
     return inputs
 
 
